@@ -34,16 +34,35 @@ class Store:
     def edit(self, module):
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            records = self.read(db, module)
-            token = self.active.set((db, module, records))
+            records = {module: self.read(db, module)}
+            token = self.active.set((db, records))
             try:
                 yield
-                db.execute(
-                    "UPDATE modules SET records=? WHERE name=?",
-                    (json.dumps(records, ensure_ascii=False), module),
-                )
+                self._flush(db, records)
             finally:
                 self.active.reset(token)
+
+    @contextmanager
+    def edit_many(self, *modules):
+        """同一事务里锁定并写回多个模块，整箱签收这类跨模块操作不能只成功一半。"""
+        names = list(dict.fromkeys(modules))
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            records = {name: self.read(db, name) for name in names}
+            token = self.active.set((db, records))
+            try:
+                yield records
+                self._flush(db, records)
+            finally:
+                self.active.reset(token)
+
+    @staticmethod
+    def _flush(db, records):
+        for name, rows in records.items():
+            db.execute(
+                "UPDATE modules SET records=? WHERE name=?",
+                (json.dumps(rows, ensure_ascii=False), name),
+            )
 
     @staticmethod
     def read(db, module):
@@ -58,8 +77,11 @@ class Store:
     def rows(self, module):
         active = self.active.get()
         if active:
-            db, current, records = active
-            return records if module == current else self.read(db, module)
+            db, records = active
+            # 事务里每个模块只反序列化一次：服务层拿到的行对象就是会被写回的那份。
+            if module not in records:
+                records[module] = self.read(db, module)
+            return records[module]
         with closing(self.connect()) as db:
             return self.read(db, module)
 

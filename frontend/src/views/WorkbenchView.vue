@@ -86,6 +86,23 @@
       </form>
     </div>
 
+    <div v-if="showAction" class="modal-backdrop" data-testid="action-modal">
+      <form class="modal" @submit.prevent="submitAction">
+        <h3>{{ pendingAction }}</h3>
+        <p class="page-desc">{{ meta.entity }} {{ actionTarget?.遗物编号 || actionTarget?.转存请求编号 || actionTarget?.柜位编号 || actionTarget?.凭据编号 || actionTarget?.id }}</p>
+        <label v-for="field in actionFieldList" :key="field" class="create-field">
+          <span>{{ field }}</span>
+          <input v-model="actionValues[field]" :data-testid="`action-field-${field}`" :required="actionRequired.includes(field)" />
+        </label>
+        <div class="page-actions">
+          <button class="btn" type="button" @click="showAction = false">取消</button>
+          <button class="btn primary" type="submit" :disabled="acting">
+            {{ acting ? '提交中…' : '确认' + pendingAction }}
+          </button>
+        </div>
+      </form>
+    </div>
+
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
@@ -115,6 +132,15 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const showAction = ref(false)
+const acting = ref(false)
+const pendingAction = ref('')
+const actionTarget = ref<EntryRow | null>(null)
+const actionValues = ref<Record<string, string>>({})
+const actionFieldList = computed(() =>
+  pendingAction.value ? (meta.actionFields?.[pendingAction.value] ?? []) : [],
+)
+const actionRequired = computed(() => actionFieldList.value.slice(0, 2))
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -166,9 +192,33 @@ async function submitCreate() {
 }
 
 async function runAction(action: string, row: EntryRow) {
+  const extraFields = meta.actionFields?.[action] ?? []
+  if (extraFields.length) {
+    pendingAction.value = action
+    actionTarget.value = row
+    actionValues.value = Object.fromEntries(extraFields.map((field) => [field, '']))
+    errorMessage.value = ''
+    showAction.value = true
+    return
+  }
+  await dispatchAction(action, row, {})
+}
+
+async function submitAction() {
+  if (!actionTarget.value) return
+  acting.value = true
+  try {
+    await dispatchAction(pendingAction.value, actionTarget.value, { ...actionValues.value })
+    showAction.value = false
+  } finally {
+    acting.value = false
+  }
+}
+
+async function dispatchAction(action: string, row: EntryRow, values: Record<string, string>) {
   errorMessage.value = ''
   try {
-    const result = await applyAction(meta.key, Number(row.id), action)
+    const result = await applyAction(meta.key, Number(row.id), action, values)
     if (!result.ok) throw new Error(result.message)
     await reload()
   } catch (error) {

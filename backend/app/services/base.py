@@ -48,6 +48,9 @@ class BaseModuleService:
         with store.edit(self.MODULE):
             return self._create_entry(values)
 
+    def rows(self) -> list[dict[str, Any]]:
+        return store.rows(self.MODULE)
+
     def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
         missing = [
             field for field in self.REQUIRED_FIELDS
@@ -63,6 +66,20 @@ class BaseModuleService:
         entry["abnormal"] = False
         rows.append(entry)
         return entry, []
+
+    def apply_create(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, str, bool]:
+        """登记入口：默认走基类骨架，模块可覆盖建单流程并返回业务回执。"""
+        entry, missing = self.create_entry(values)
+        if missing:
+            return None, f"缺少必填字段：{'、'.join(missing)}", False
+        return entry, f"{self.ENTITY}已登记", True
+
+    def apply_action(
+        self, entry_id: int, action: str, values: dict[str, Any] | None = None
+    ) -> tuple[dict[str, Any] | None, str, bool]:
+        """动作入口：默认只改本模块状态，模块可覆盖以做跨模块校验和整批写入。"""
+        entry, message = self.run_action(entry_id, action)
+        return entry, message, entry is not None
 
     def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
         with store.edit(self.MODULE):

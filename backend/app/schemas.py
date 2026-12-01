@@ -29,3 +29,5 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+    # 签收必须要实测依据和整箱接收人时，可在这里带业务参数。
+    values: dict[str, Any] = Field(default_factory=dict)

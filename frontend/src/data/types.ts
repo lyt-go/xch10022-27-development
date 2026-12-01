@@ -18,6 +18,8 @@ export type ModuleMeta = {
   actions: string[]
   actionTargets: Record<string, string>
   hold?: { action: string; source: string; match_field: string; source_status: string; message: string } | null
+  /** 某些动作需要现场填依据（如人工测温读数、改派柜位），登记后随动作一起提交。 */
+  actionFields?: Record<string, string[]>
   metrics: string[]
 }
 
